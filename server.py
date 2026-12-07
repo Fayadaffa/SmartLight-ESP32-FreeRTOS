@@ -1,0 +1,40 @@
+from flask import Flask, request, jsonify
+from collections import deque
+from datetime import datetime
+from time import monotonic
+from math import isfinite
+
+app = Flask(__name__)
+riwayat = deque(maxlen=30)
+data = None
+terakhir = None
+
+@app.post('/data')
+def terima_data():
+    global data, terakhir
+    baru = {k: request.form.get(k, type=t) for k,t in [('lux',float),('heap',int),('rssi',int),('led',int)]}
+    if None in baru.values() or not isfinite(baru['lux']) or baru['lux'] < 0 or baru['heap'] < 0 or baru['led'] not in (0,1):
+        return 'Data tidak valid', 400
+    data = baru
+    terakhir = monotonic()
+    riwayat.append({'lux': baru['lux'], 'waktu': datetime.now().strftime('%H:%M:%S')})
+    return 'OK'
+
+@app.get('/api/status')
+def status():
+    return jsonify(data=data, riwayat=list(riwayat), online=terakhir is not None and monotonic()-terakhir < 12)
+
+@app.get('/')
+def index():
+    return HTML
+
+HTML = '''<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SmartLight | IoT Dashboard</title><style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eaf0fa;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1200px;margin:auto;padding:34px 28px}header{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:30px}.brand{display:flex;align-items:center;gap:14px}.logo{background:#153b52;color:#67e8f9;border:1px solid #24536c;border-radius:15px;padding:12px;font-size:27px}h1,h2,p{margin:0}h1{font-size:27px;letter-spacing:-1px}h2{font-size:17px;font-weight:650}.muted,small{color:#96a9c2}.status{border:1px solid #344258;border-radius:30px;padding:9px 14px;font-size:13px;white-space:nowrap}.dot{display:inline-block;width:9px;height:9px;background:#fbbf24;border-radius:50%;margin-right:7px}.online .dot{background:#34d399;box-shadow:0 0 12px #34d39977}.offline .dot{background:#fb7185}.eyebrow{color:#7dd3fc;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;margin-bottom:10px}.hero{display:grid;grid-template-columns:1.65fr 1fr;gap:16px}.card{border:1px solid #26364e;background:#111d30;border-radius:18px;padding:22px}.light{background:linear-gradient(125deg,#15384b,#111d30 70%)}.big{font-size:clamp(36px,6vw,64px);font-weight:650;letter-spacing:-2px;margin:15px 0}.unit{font-size:20px;color:#9dc5d6;letter-spacing:0}.pill{display:inline-block;padding:6px 12px;border-radius:7px;background:#263e51;color:#a5e6ff;font-size:12px;font-weight:700}.lamp{display:flex;align-items:center;gap:20px;margin:20px 0}.bulb{width:66px;height:66px;border-radius:50%;background:#35435b;border:2px solid #64748b;display:grid;place-items:center;font-size:30px}.lit{background:#fbbf24;color:#4b3500;border-color:#fde68a;box-shadow:0 0 35px #fbbf2455}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:16px 0}.num{font-size:27px;font-weight:650;margin:9px 0 2px}.lower{display:grid;grid-template-columns:2fr 1fr;gap:16px}.charthead{display:flex;justify-content:space-between;align-items:center;gap:10px}svg{width:100%;display:block;margin-top:14px;overflow:visible}.metric{display:flex;justify-content:space-between;padding:15px 0;border-bottom:1px solid #26364e;gap:8px}.metric:last-child{border:0}.metric b{font-size:14px}.foot{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:24px;font-size:12px;color:#91a3ba}@media(max-width:720px){main{padding:20px 14px}.hero,.lower{grid-template-columns:1fr}.stats{gap:8px}.stats .card{padding:12px}.num{font-size:20px}header{align-items:flex-start}h1{font-size:21px}.brand{gap:8px}.logo{padding:8px}}
+</style></head><body><main><header><div class="brand"><div class="logo">☀</div><div><h1>SmartLight Monitoring</h1><small>UAS Komputasi Tersebar · ESP32 + BH1750</small></div></div><div class="status" id="status"><span class="dot"></span><span id="statusText">Menunggu data</span></div></header><div class="eyebrow">Live overview / Sensor cahaya</div><section class="hero"><div class="card light"><h2>Intensitas cahaya</h2><div class="big"><span id="lux">—</span> <span class="unit">lux</span></div><span class="pill" id="kondisi">Belum ada data</span><p class="muted" style="margin-top:15px">Ambang kontrol otomatis: 100 lux</p></div><div class="card"><h2>Lampu otomatis</h2><div class="lamp"><div id="bulb" class="bulb">☀</div><div><div class="num" id="led">—</div><small>LED onboard · GPIO 2</small></div></div><p class="muted">Menyala di bawah 100 lux, mati pada 100 lux atau lebih.</p></div></section><section class="stats"><div class="card"><small>Rata-rata</small><div class="num" id="avg">—</div><small>lux</small></div><div class="card"><small>Minimum</small><div class="num" id="min">—</div><small>lux</small></div><div class="card"><small>Maksimum</small><div class="num" id="max">—</div><small>lux</small></div></section><section class="lower"><div class="card"><div class="charthead"><h2>Riwayat intensitas cahaya</h2><small id="count">0 / 30 sampel</small></div><svg id="chart" viewBox="0 0 640 250" role="img" aria-label="Grafik intensitas cahaya"></svg><small id="last">Menunggu pembacaan sensor...</small></div><div class="card"><h2>Telemetri perangkat</h2><div class="metric"><span class="muted">Free heap</span><b id="heap">—</b></div><div class="metric"><span class="muted">WiFi RSSI</span><b id="rssi">—</b></div><div class="metric"><span class="muted">Task aplikasi</span><b>4 Task</b></div><div class="metric"><span class="muted">Message Queue</span><b>1 / 10 slot</b></div><div class="metric"><span class="muted">Protokol</span><b>HTTP POST</b></div><div class="metric"><span class="muted">Server</span><b>Flask :5000</b></div></div></section><div class="foot"><span>PE 1: ESP32 · Sensing, Queue, Actuating</span><span>PE 2: Laptop · Statistik & Displaying</span></div></main><script>
+const el=id=>document.getElementById(id), fmt=n=>n.toLocaleString('id-ID',{maximumFractionDigits:2});
+function grafik(h){let s='', top=Math.max(100,...h.map(v=>v.lux))*1.1;let x=i=>48+i*576/Math.max(1,h.length-1), y=v=>215-v/top*190;for(let i=0;i<=4;i++){let v=top*i/4; s+=`<line x1="48" x2="624" y1="${y(v)}" y2="${y(v)}" stroke="#304057"/><text x="40" y="${y(v)+4}" text-anchor="end" fill="#96a9c2" font-size="11">${Math.round(v)}</text>`}s+=`<line x1="48" x2="624" y1="${y(100)}" y2="${y(100)}" stroke="#fbbf24" stroke-dasharray="5 5"/>`;if(h.length){let points=h.map((v,i)=>`${x(i)},${y(v.lux)}`).join(' ');s+=`<polygon points="48,215 ${points} ${x(h.length-1)},215" fill="#38bdf8" opacity=".09"/><polyline points="${points}" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linejoin="round"/>`;for(let i=0;i<h.length;i++){s+=`<circle cx="${x(i)}" cy="${y(h[i].lux)}" r="3" fill="#7dd3fc"/>`}s+=`<text x="48" y="237" fill="#96a9c2" font-size="11">${h[0].waktu}</text>`;if(h.length>1)s+=`<text x="624" y="237" text-anchor="end" fill="#96a9c2" font-size="11">${h.at(-1).waktu}</text>`}el('chart').innerHTML=s}
+async function refresh(){try{let r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw Error();let a=await r.json(),d=a.data,h=a.riwayat;el('status').className='status '+(a.online?'online':d?'offline':'');el('statusText').textContent=a.online?'ESP32 online':d?'Data tidak terbaru':'Menunggu ESP32';grafik(h);if(!d)return;el('lux').textContent=fmt(d.lux);el('kondisi').textContent=d.led?'GELAP':'TERANG';el('led').textContent=d.led?'ON':'OFF';el('bulb').className='bulb '+(d.led?'lit':'');el('heap').textContent=fmt(d.heap)+' byte';el('rssi').textContent=d.rssi+' dBm';let v=h.map(x=>x.lux);el('avg').textContent=fmt(v.reduce((a,b)=>a+b,0)/v.length);el('min').textContent=fmt(Math.min(...v));el('max').textContent=fmt(Math.max(...v));el('count').textContent=h.length+' / 30 sampel';el('last').textContent='Data terakhir: '+h.at(-1).waktu+' · Garis kuning: 100 lux';}catch(e){el('status').className='status offline';el('statusText').textContent='Server tidak terjangkau'}finally{setTimeout(refresh,2000)}}refresh();
+</script></body></html>'''
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5000, threaded=False)
